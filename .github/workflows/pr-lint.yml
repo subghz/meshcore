@@ -1,0 +1,43 @@
+# .github/workflows/pr-lint.yml
+# pull_request_target runs this file from the base branch, so a PR can't edit
+# the check it is judged by. Nothing from the PR is executed: commits are only
+# fetched and read.
+name: pr-lint
+on:
+  pull_request_target:
+    types: [opened, edited, synchronize, reopened]
+permissions:
+  contents: read
+jobs:
+  metadata:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Lint PR and commit metadata
+        env:
+          RULES: ${{ secrets.PR_LINT_RULES }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          HEAD_REF: ${{ github.head_ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          [ -n "$RULES" ] || { echo "::error::Lint rules unavailable."; exit 1; }
+          git fetch --no-tags -q origin "+refs/pull/$PR_NUMBER/head:refs/pr/head"
+          range="$BASE_SHA..refs/pr/head"
+          fail=0
+          check() { # $1 = label, $2 = text; reports the label only, never the text
+            if grep -qiE -- "$RULES" <<<"$2"; then echo "::error::Failed: $1"; fail=1; fi
+          }
+          check "PR title" "$PR_TITLE"
+          check "PR body" "$PR_BODY"
+          check "branch name" "$HEAD_REF"
+          for c in $(git rev-list "$range"); do
+            check "commit ${c:0:7}" "$(git log -1 --format='%an%n%ae%n%cn%n%ce%n%B' "$c")"
+          done
+          check "file names" "$(git diff --name-only "$BASE_SHA" refs/pr/head)"
+          exit $fail

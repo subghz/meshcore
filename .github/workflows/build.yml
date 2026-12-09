@@ -1,0 +1,45 @@
+name: build
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Find solution
+        id: sln
+        run: |
+          set -euo pipefail
+          sln="$(find . -maxdepth 1 -type f \( -name '*.slnx' -o -name '*.sln' \) | sort | head -n1)"
+          if [ -z "$sln" ]; then
+            echo "No solution file at the repo root; skipping build."
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Using $sln"
+            echo "found=true" >> "$GITHUB_OUTPUT"
+            echo "path=$sln" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-dotnet@v4
+        if: steps.sln.outputs.found == 'true'
+        with:
+          dotnet-version: 10.0.x
+      - name: Restore
+        if: steps.sln.outputs.found == 'true'
+        run: dotnet restore "${{ steps.sln.outputs.path }}"
+      - name: Build
+        if: steps.sln.outputs.found == 'true'
+        run: dotnet build "${{ steps.sln.outputs.path }}" --no-restore --configuration Release
+      - name: Test
+        if: steps.sln.outputs.found == 'true'
+        run: dotnet test "${{ steps.sln.outputs.path }}" --no-build --configuration Release

@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# .githooks/commit-msg: checks the message against local lint rules
+set -euo pipefail
+rules="$(git rev-parse --git-common-dir)/info/pr-lint"
+if [ ! -s "$rules" ]; then
+  echo "commit-msg: no local rules file; skipping (CI still checks)." >&2
+  exit 0
+fi
+if grep -v '^#' "$1" | grep -qiE -- "$(head -n1 "$rules")"; then
+  echo "commit-msg: message rejected by lint rules; edit it and retry." >&2
+  exit 1
+fi
